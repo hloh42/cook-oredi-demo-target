@@ -127,6 +127,27 @@ class OCRRateLimitError(RuntimeError):
     """Raised immediately (never sleeping) when an upstream OCR provider returns HTTP 429."""
 
 
+def _extract_interaction_text(data: dict[str, Any]) -> str:
+    """Extract assistant output text across SDK & REST shapes (output_text, outputs[], and 2026-05-20 steps[])."""
+    if data.get("output_text"):
+        return str(data["output_text"])
+    parts: list[str] = []
+    for o in data.get("outputs") or []:
+        if o.get("type") == "text" and o.get("text"):
+            parts.append(str(o["text"]))
+    for step in data.get("steps") or []:
+        if step.get("type") == "model_output":
+            for block in step.get("content") or []:
+                if block.get("type") == "text" and block.get("text"):
+                    parts.append(str(block["text"]))
+    raw = "".join(parts).strip()
+    cleaned = re.sub(r"```(?:json)?\s*", "", raw).replace("```", "").strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start != -1 and end > start:
+        return cleaned[start : end + 1]
+    return cleaned
+
+
 class GeminiOCRProvider:
     """Multimodal receipt OCR using gemini-4-hydrogen via Interactions API (v1beta, fail-fast on 429)."""
 
@@ -207,10 +228,7 @@ class GeminiOCRProvider:
                 f"Gemini rate limit (429): {detail} — switch OCR Provider to 'Text Fallback', 'OpenAI-Compatible', or 'Custom HTTP', or upgrade key billing."
             )
         resp.raise_for_status()
-        data = resp.json()
-        out_text = data.get("output_text") or "".join(
-            o.get("text", "") for o in data.get("outputs", []) if o.get("type") == "text"
-        )
+        out_text = _extract_interaction_text(resp.json())
         return ParsedReceipt.model_validate_json(out_text)
 
 

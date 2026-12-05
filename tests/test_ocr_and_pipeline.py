@@ -131,3 +131,27 @@ def test_cli_supports_receipt_file_upload(tmp_path, capsys):
     assert "Din Tai Fung" in out
     assert "S$119.90" in out
     assert "SG.PAYNOW" in out
+
+
+def test_extract_interaction_text_handles_2026_05_20_steps_format():
+    from demo_lib.ocr import _extract_interaction_text
+
+    payload = {
+        "status": "completed",
+        "service_tier": "standard",
+        "steps": [
+            {"type": "thought", "signature": "abc"},
+            {
+                "type": "model_output",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": '{"merchant":"Din Tai Fung","subtotal_cents":10000,"total_cents":11990}',
+                    }
+                ],
+            },
+        ],
+    }
+    parsed = ParsedReceipt.model_validate_json(_extract_interaction_text(payload))
+    assert parsed.merchant == "Din Tai Fung"
+    assert parsed.total_cents == 11990
