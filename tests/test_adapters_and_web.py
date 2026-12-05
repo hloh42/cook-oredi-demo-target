@@ -149,3 +149,42 @@ def test_parse_telegram_caption_helper():
     assert pn == "88887777"
     assert ev == "Supper"
     assert [c.name for c in contacts] == ["Ali", "Mei"]
+
+
+def test_ingest_handles_gemini_429_fast_with_text_fallback_and_429_on_image(monkeypatch):
+    from demo_lib.ocr import OCRRateLimitError
+
+    class RateLimitedOCR:
+        name = "gemini"
+
+        def parse(self, file_bytes, mime_type, hint_text=None):
+            raise OCRRateLimitError("Rate limit exceeded (429)")
+
+    monkeypatch.setattr("demo_lib.server._active_ocr_provider", lambda name=None: RateLimitedOCR())
+
+    # Text input gracefully auto-falls back to deterministic text OCR (200 OK!)
+    r_text = client.post(
+        "/api/ingest",
+        data={
+            "source": "web",
+            "paynow_target": "91234567",
+            "text": "Jumbo Seafood\nChili Crab $100.00",
+            "contacts": json.dumps([{"name": "Ali", "phone": "+6591111111"}]),
+        },
+    )
+    assert r_text.status_code == 200
+    assert "auto-fallback" in r_text.json()["ocr_provider"]
+    assert r_text.json()["final_total_cents"] == 11990
+
+    # Image upload returns immediate 429 instead of hanging for 300s!
+    r_img = client.post(
+        "/api/ingest",
+        files={"file": ("r.jpg", b"JPG", "image/jpeg")},
+        data={
+            "source": "web",
+            "paynow_target": "91234567",
+            "contacts": json.dumps([{"name": "Ali", "phone": "+6591111111"}]),
+        },
+    )
+    assert r_img.status_code == 429
+    assert "429" in r_img.json()["detail"]

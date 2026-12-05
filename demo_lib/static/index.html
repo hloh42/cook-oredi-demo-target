@@ -167,7 +167,10 @@ Mei:+6592222222
 Raj:+6593333333</textarea>
         </div>
 
-        <button id="run-btn" class="btn btn-ink" type="button">OCR Receipt &amp; Generate PayNow + WhatsApp</button>
+        <div class="row">
+          <button id="run-btn" class="btn btn-ink" style="flex:1;" type="button">OCR Receipt &amp; Generate PayNow + WhatsApp</button>
+          <button id="sample-btn" class="btn" type="button">Sample bill</button>
+        </div>
         <div id="status-msg" class="meta"></div>
         <div id="err-msg" class="err hidden"></div>
       </section>
@@ -304,6 +307,12 @@ Raj:+6593333333</textarea>
     }
 
     runBtn.addEventListener("click", runIngest);
+    document.getElementById("sample-btn").addEventListener("click", () => {
+      selectedFile = null;
+      fileLabel.textContent = "Drop receipt photo / PDF or click to browse";
+      receiptText.value = "Jumbo Seafood\nChili Crab $68.00\nCereal Prawns $32.00";
+      runIngest();
+    });
   </script>
 </body>
 </html>

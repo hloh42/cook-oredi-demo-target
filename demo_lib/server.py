@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from .adapters.telegram import TelegramAdapter
 from .adapters.webhook import GenericWebhookPayload, payload_to_ingest_request
-from .ocr import OCR_REGISTRY, ParsedReceipt, get_ocr_provider
+from .ocr import OCR_REGISTRY, OCRRateLimitError, ParsedReceipt, TextFallbackOCRProvider, get_ocr_provider
 from .pipeline import ContactInput, IngestRequest, IngestResult, process_ingest, split_parsed_receipt
 
 load_dotenv()
@@ -85,6 +85,10 @@ async def ocr_only(
     try:
         ocr = _active_ocr_provider(provider)
         return await asyncio.to_thread(ocr.parse, file_bytes, mime_type, text)
+    except OCRRateLimitError as exc:
+        if not file_bytes and text and text.strip():
+            return TextFallbackOCRProvider().parse(None, None, text)
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -146,7 +150,15 @@ async def universal_ingest(request: Request) -> IngestResult:
             )
 
         ocr = _active_ocr_provider(req.ocr_provider)
-        return await asyncio.to_thread(process_ingest, req, ocr)
+        try:
+            return await asyncio.to_thread(process_ingest, req, ocr)
+        except OCRRateLimitError as exc:
+            # Graceful auto-fallback if text was supplied (zero user breakage when Gemini RPD is exhausted)
+            if not req.file_bytes and req.text and req.text.strip():
+                res = await asyncio.to_thread(process_ingest, req, TextFallbackOCRProvider())
+                res.ocr_provider = "text (auto-fallback: gemini 429)"
+                return res
+            raise HTTPException(status_code=429, detail=str(exc)) from exc
     except HTTPException:
         raise
     except ValueError as exc:

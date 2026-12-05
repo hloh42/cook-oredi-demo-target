@@ -123,21 +123,19 @@ class TextFallbackOCRProvider:
         )
 
 
+class OCRRateLimitError(RuntimeError):
+    """Raised immediately (never sleeping) when an upstream OCR provider returns HTTP 429."""
+
+
 class GeminiOCRProvider:
-    """Multimodal receipt OCR using gemini-4-hydrogen via google-genai Interactions API (v1beta)."""
+    """Multimodal receipt OCR using gemini-4-hydrogen via Interactions API (v1beta, fail-fast on 429)."""
 
     name = "gemini"
 
-    def __init__(self, client: Any | None = None, model: str = "gemini-4-hydrogen") -> None:
+    def __init__(self, client: Any | None = None, model: str = "gemini-4-hydrogen", timeout_s: float = 30.0) -> None:
         self._client = client
         self.model = model
-
-    def _get_client(self) -> Any:
-        if self._client is not None:
-            return self._client
-        from google import genai
-
-        return genai.Client(api_key=os.environ["GEMINI_API_KEY"], http_options={"api_version": "v1beta"})
+        self.timeout_s = timeout_s
 
     def parse(
         self,
@@ -161,18 +159,59 @@ class GeminiOCRProvider:
             prompt += f"\nUser note / caption: {hint_text.strip()}"
         blocks.append({"type": "text", "text": prompt})
 
-        client = self._get_client()
-        interaction = client.interactions.create(
-            model=self.model,
-            system_instruction=OCR_SYSTEM_PROMPT,
-            input=blocks,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": ParsedReceipt.model_json_schema(),
-            },
+        response_format = {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": ParsedReceipt.model_json_schema(),
+        }
+
+        # Use injected SDK client (unit tests / custom client) OR fail-fast direct REST call so 429 never sleeps
+        if self._client is not None:
+            interaction = self._client.interactions.create(
+                model=self.model,
+                system_instruction=OCR_SYSTEM_PROMPT,
+                input=blocks,
+                response_format=response_format,
+            )
+            return ParsedReceipt.model_validate_json(interaction.output_text)
+
+        import httpx
+
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise ValueError("GEMINI_API_KEY is not set.")
+
+        with httpx.Client(timeout=self.timeout_s) as http:
+            resp = http.post(
+                "https://generativelanguage.googleapis.com/v1beta/interactions",
+                headers={
+                    "x-goog-api-key": api_key,
+                    "Content-Type": "application/json",
+                    "Api-Revision": "2026-05-20",
+                },
+                json={
+                    "model": self.model,
+                    "system_instruction": OCR_SYSTEM_PROMPT,
+                    "input": blocks,
+                    "response_format": response_format,
+                },
+            )
+
+        if resp.status_code == 429:
+            detail = resp.text[:240]
+            try:
+                detail = resp.json().get("error", {}).get("message", detail)
+            except Exception:
+                pass
+            raise OCRRateLimitError(
+                f"Gemini rate limit (429): {detail} — switch OCR Provider to 'Text Fallback', 'OpenAI-Compatible', or 'Custom HTTP', or upgrade key billing."
+            )
+        resp.raise_for_status()
+        data = resp.json()
+        out_text = data.get("output_text") or "".join(
+            o.get("text", "") for o in data.get("outputs", []) if o.get("type") == "text"
         )
-        return ParsedReceipt.model_validate_json(interaction.output_text)
+        return ParsedReceipt.model_validate_json(out_text)
 
 
 class HTTPWebhookOCRProvider:
