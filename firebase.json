@@ -1,0 +1,14 @@
+{
+  "hosting": {
+    "site": "godutch-webapp",
+    "rewrites": [
+      {
+        "source": "**",
+        "run": {
+          "serviceId": "godutch",
+          "region": "asia-southeast1"
+        }
+      }
+    ]
+  }
+}

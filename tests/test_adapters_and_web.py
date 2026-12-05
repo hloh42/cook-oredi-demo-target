@@ -21,7 +21,7 @@ def test_web_ui_and_health_endpoints():
 
     r_i = client.get("/")
     assert r_i.status_code == 200
-    assert "SG Bill Splitter" in r_i.text
+    assert "GoDutch" in r_i.text
 
 
 def test_generic_json_webhook_ingest():

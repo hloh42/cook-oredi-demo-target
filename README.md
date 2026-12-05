@@ -1,4 +1,6 @@
-# cook-oredi-demo-target (SG Bill Splitter — Receipt OCR → PayNow SGQR → WhatsApp)
+# GoDutch (`cook-oredi-demo-target`) — Receipt OCR → PayNow SGQR → WhatsApp
+
+**Live app:** https://godutch-webapp.web.app
 
 A standalone, export-ready **Ports-and-Adapters** Python library, CLI, and FastAPI web/webhook service for splitting Singapore group bills from any input door using any OCR API — also used as the live target repo for [Cook Oredi?](https://github.com/hloh42/justbuildlah-cookoredi).
 
@@ -42,7 +44,7 @@ python3 -m demo_lib.cli --receipt dinner.jpg --provider gemini --paynow 91234567
 ## 3. Connect Your Own Telegram Bot (Real Input Door)
 
 1. Create a bot with `@BotFather` and get `TELEGRAM_BOT_TOKEN`.
-2. Deploy this repo (e.g., `gcloud run deploy sg-bill-splitter --source .`) with env vars:
+2. Deploy this repo to Cloud Run (e.g., `gcloud run deploy godutch --project godutch-webapp --region asia-southeast1 --source .`) and front it with Firebase Hosting ([`firebase.json`](firebase.json) → `https://godutch-webapp.web.app`), using Secret Manager for:
    - `GEMINI_API_KEY` (or any other `OCR_PROVIDER`)
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_WEBHOOK_SECRET` (any random secret string)
@@ -52,7 +54,7 @@ python3 -m demo_lib.cli --receipt dinner.jpg --provider gemini --paynow 91234567
    ```bash
    curl -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/setWebhook" \
      -H "Content-Type: application/json" \
-     -d '{"url": "https://<your-url>/webhooks/telegram", "secret_token": "'"${TELEGRAM_WEBHOOK_SECRET}"'"}'
+     -d '{"url": "https://godutch-webapp.web.app/webhooks/telegram", "secret_token": "'"${TELEGRAM_WEBHOOK_SECRET}"'"}'
    ```
 4. Snap a receipt photo in Telegram (optional caption: `paynow:91234567 Ali:+6591111111 Mei:+6592222222`) → the bot replies with PayNow SGQR payloads and **1-tap WhatsApp buttons** for every friend!
 

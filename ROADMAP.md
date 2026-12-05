@@ -1,6 +1,6 @@
 # Roadmap — Multi-Currency Fiat, FX & Traceable Agent Payments
 
-`sg-bill-splitter` (`hloh42/cook-oredi-demo-target`) uses a **Ports-and-Adapters** architecture so new input channels, OCR models, and settlement rails can be added independently without rewriting the core 0c-loss splitter.
+**GoDutch** (`hloh42/cook-oredi-demo-target`, live at https://godutch-webapp.web.app) uses a **Ports-and-Adapters** architecture so new input channels, OCR models, and settlement rails can be added independently without rewriting the core 0c-loss splitter.
 
 ## Architecture Today vs. Next
 
@@ -58,5 +58,5 @@ Why stablecoin rails pair naturally with autonomous agents and the **Cook Oredi?
 
 ## Cook Oredi Ecosystem (All 3 Repos)
 - **Dark Software Factory:** https://github.com/hloh42/justbuildlah-cookoredi (`Cook Oredi?` — voice/text → managed builder → independent pytest + `gemini-decision-1` → GitHub PR)
-- **End-User Demo & Target App:** https://github.com/hloh42/cook-oredi-demo-target (`sg-bill-splitter` — this repo)
+- **End-User Demo & Target App (GoDutch):** https://github.com/hloh42/cook-oredi-demo-target — live at https://godutch-webapp.web.app
 - **Calibrated Grader Eval Suite (Private):** https://github.com/hloh42/cook-oredi-eval-bench (10-case / 30-criterion adversarial & calibration benchmark for `gemini-decision-1`)
