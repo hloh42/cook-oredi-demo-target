@@ -238,6 +238,24 @@ Raj:+6593333333</textarea>
       }).filter((c) => c.name && c.phone);
     }
 
+    async function maybeResizeImage(file) {
+      if (!file || !file.type.startsWith("image/")) return file;
+      try {
+        const bmp = await createImageBitmap(file);
+        const maxDim = 1600;
+        const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+        if (scale === 1 && file.size < 900 * 1024) return file;
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(bmp.width * scale);
+        canvas.height = Math.round(bmp.height * scale);
+        canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+        return blob ? new File([blob], file.name.replace(/\.[^.]+$/, ".jpg"), { type: "image/jpeg" }) : file;
+      } catch {
+        return file;
+      }
+    }
+
     async function runIngest() {
       errMsg.classList.add("hidden");
       statusMsg.textContent = "Processing receipt…";
@@ -252,7 +270,10 @@ Raj:+6593333333</textarea>
       fd.append("source", "web");
       fd.append("paynow_target", paynowTarget.value.trim());
       fd.append("contacts", JSON.stringify(contacts));
-      if (selectedFile) fd.append("file", selectedFile, selectedFile.name);
+      if (selectedFile) {
+        const uploadFile = await maybeResizeImage(selectedFile);
+        fd.append("file", uploadFile, uploadFile.name);
+      }
       if (receiptText.value.trim()) fd.append("text", receiptText.value.trim());
       if (ocrProvider.value) fd.append("ocr_provider", ocrProvider.value);
 

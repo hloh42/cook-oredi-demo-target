@@ -153,7 +153,7 @@ class GeminiOCRProvider:
 
     name = "gemini"
 
-    def __init__(self, client: Any | None = None, model: str = "gemini-4-hydrogen", timeout_s: float = 30.0) -> None:
+    def __init__(self, client: Any | None = None, model: str = "gemini-4-hydrogen", timeout_s: float = 90.0) -> None:
         self._client = client
         self.model = model
         self.timeout_s = timeout_s
@@ -215,6 +215,7 @@ class GeminiOCRProvider:
                     "system_instruction": OCR_SYSTEM_PROMPT,
                     "input": blocks,
                     "response_format": response_format,
+                    "generation_config": {"thinking_level": "low"},
                 },
             )
 
