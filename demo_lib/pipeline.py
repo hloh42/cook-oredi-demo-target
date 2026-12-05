@@ -93,6 +93,8 @@ def split_parsed_receipt(
     share_outputs: list[ShareOutput] = []
     share_items: list[ShareItem] = []
     for c, cents in zip(contacts, cent_shares):
+        if cents <= 0:
+            continue
         sgd = f"{cents / 100:.2f}"
         payload = build_paynow_qr_payload(
             target=paynow_target,

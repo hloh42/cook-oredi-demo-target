@@ -111,6 +111,21 @@
     .mono { font-family: "JetBrains Mono", monospace; font-size: 0.7rem; color: var(--muted); word-break: break-all; }
     .qr-box { width: 104px; height: 104px; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); border-radius: 12px; padding: 6px; background: #fff; }
     .qr-box canvas { width: 92px !important; height: 92px !important; }
+    .items-box { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .item-row { display: flex; flex-direction: column; gap: 6px; }
+    .item-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 0.88rem; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+    .chip {
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.on { background: var(--ink); border-color: var(--ink); color: #fff; }
     .meta { font-size: 0.82rem; color: var(--muted); }
     .err { font-size: 0.84rem; font-weight: 600; color: var(--fail); }
     .hidden { display: none !important; }
@@ -185,6 +200,7 @@ Raj:+6593333333</textarea>
             <span id="res-total" class="amt"></span>
           </div>
           <div id="res-meta" class="meta"></div>
+          <div id="items-box" class="items-box hidden"></div>
           <div id="share-list" class="share-list"></div>
         </div>
       </section>
@@ -207,10 +223,14 @@ Raj:+6593333333</textarea>
     const resMerchant = document.getElementById("res-merchant");
     const resTotal = document.getElementById("res-total");
     const resMeta = document.getElementById("res-meta");
+    const itemsBox = document.getElementById("items-box");
     const shareList = document.getElementById("share-list");
     const providerPill = document.getElementById("provider-pill");
 
     let selectedFile = null;
+    let lastResult = null;
+    let lastContacts = [];
+    let itemAssign = []; // array of Set<contactIndex> per receipt item
 
     fetch("/api/providers").then((r) => r.json()).then((d) => {
       providerPill.textContent = `Default OCR: ${d.ocr_provider} · Doors: Web, Telegram, REST, CLI`;
@@ -287,7 +307,10 @@ Raj:+6593333333</textarea>
           return;
         }
         statusMsg.textContent = `Done via ${data.ocr_provider} OCR.`;
-        renderResult(data);
+        lastResult = data;
+        lastContacts = contacts;
+        itemAssign = (data.receipt.items || []).map(() => new Set(contacts.map((_, i) => i)));
+        renderResult(data, true);
       } catch {
         errMsg.textContent = "Network error — please retry.";
         errMsg.classList.remove("hidden");
@@ -295,15 +318,124 @@ Raj:+6593333333</textarea>
       }
     }
 
-    function renderResult(data) {
+    function computeProportionalShares(totalCents, items, assignSets, nPeople) {
+      const weights = new Array(nPeople).fill(0);
+      items.forEach((item, idx) => {
+        const set = assignSets[idx];
+        const members = set && set.size > 0 ? Array.from(set) : Array.from({ length: nPeople }, (_, i) => i);
+        const each = item.amount_cents / members.length;
+        members.forEach((m) => { weights[m] += each; });
+      });
+      const weightSum = weights.reduce((a, b) => a + b, 0);
+      if (weightSum <= 0) {
+        const base = Math.floor(totalCents / nPeople);
+        const rem = totalCents - base * nPeople;
+        return Array.from({ length: nPeople }, (_, i) => base + (i < rem ? 1 : 0));
+      }
+      const exact = weights.map((w) => (totalCents * w) / weightSum);
+      const floors = exact.map((x) => Math.floor(x));
+      let rem = totalCents - floors.reduce((a, b) => a + b, 0);
+      const order = weights.map((_, i) => i).sort((a, b) => (exact[b] - floors[b]) - (exact[a] - floors[a]));
+      for (let k = 0; k < rem; k++) floors[order[k]] += 1;
+      return floors;
+    }
+
+    async function recalcFromItems() {
+      if (!lastResult || !lastContacts.length) return;
+      const items = lastResult.receipt.items || [];
+      const customCents = computeProportionalShares(
+        lastResult.final_total_cents,
+        items,
+        itemAssign,
+        lastContacts.length,
+      );
+      const contactsWithCustom = lastContacts.map((c, idx) => ({
+        name: c.name,
+        phone: c.phone,
+        custom_cents: customCents[idx],
+      }));
+      const res = await fetch("/api/split", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          receipt: lastResult.receipt,
+          contacts: contactsWithCustom,
+          paynow_target: paynowTarget.value.trim(),
+        }),
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        updated.ocr_provider = lastResult.ocr_provider;
+        renderResult(updated, false);
+      }
+    }
+
+    function renderItemsEditor(items) {
+      if (!items || !items.length) {
+        itemsBox.classList.add("hidden");
+        return;
+      }
+      itemsBox.classList.remove("hidden");
+      itemsBox.innerHTML = `<div class="label">Assign Items (tap who shared each item — tax &amp; rounding split proportionally)</div>`;
+      items.forEach((item, itemIdx) => {
+        const set = itemAssign[itemIdx] || new Set();
+        const isAll = set.size === lastContacts.length;
+        const row = document.createElement("div");
+        row.className = "item-row";
+        row.innerHTML = `
+          <div class="item-head">
+            <span>${item.qty > 1 ? item.qty + "× " : ""}${item.name}</span>
+            <strong>S$${(item.amount_cents / 100).toFixed(2)}</strong>
+          </div>
+          <div class="chips" id="chips-${itemIdx}"></div>
+        `;
+        itemsBox.appendChild(row);
+        const chipWrap = row.querySelector(`#chips-${itemIdx}`);
+
+        const allBtn = document.createElement("button");
+        allBtn.type = "button";
+        allBtn.className = "chip" + (isAll ? " on" : "");
+        allBtn.textContent = "All";
+        allBtn.addEventListener("click", () => {
+          itemAssign[itemIdx] = new Set(lastContacts.map((_, i) => i));
+          renderItemsEditor(items);
+          recalcFromItems();
+        });
+        chipWrap.appendChild(allBtn);
+
+        lastContacts.forEach((c, cIdx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "chip" + (!isAll && set.has(cIdx) ? " on" : "");
+          btn.textContent = c.name;
+          btn.addEventListener("click", () => {
+            if (isAll) {
+              itemAssign[itemIdx] = new Set([cIdx]);
+            } else if (set.has(cIdx)) {
+              set.delete(cIdx);
+              if (set.size === 0) itemAssign[itemIdx] = new Set(lastContacts.map((_, i) => i));
+            } else {
+              set.add(cIdx);
+            }
+            renderItemsEditor(items);
+            recalcFromItems();
+          });
+          chipWrap.appendChild(btn);
+        });
+      });
+    }
+
+    function renderResult(data, refreshItems) {
       emptyState.classList.add("hidden");
       resultBox.classList.remove("hidden");
       resMerchant.textContent = data.receipt.merchant;
       resTotal.textContent = `S$${data.final_total_sgd}`;
       resMeta.textContent = `OCR: ${data.ocr_provider} · ${data.shares.length} shares · 0c rounding loss`;
+      if (refreshItems) renderItemsEditor(data.receipt.items || []);
       shareList.innerHTML = "";
 
       data.shares.forEach((s, idx) => {
+        if (s.cents <= 0) return;
         const row = document.createElement("div");
         row.className = "share-row";
         row.innerHTML = `

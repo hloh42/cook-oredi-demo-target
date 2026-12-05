@@ -71,3 +71,21 @@ def format_group_receipt(event_name: str, total_cents: int, shares: list[ShareIt
     lines.append("")
     lines.append(f"Sum check: S${sum(s.cents for s in shares) / 100:.2f} (0c rounding loss)")
     return "\n".join(lines)
+
+
+def split_proportional_cents(total_cents: int, weights: list[int]) -> list[int]:
+    """Distribute total_cents proportionally across weights using largest-remainder method (0c loss)."""
+    if total_cents < 0:
+        raise ValueError("total_cents must be non-negative")
+    if not weights or any(w < 0 for w in weights):
+        raise ValueError("weights must be non-empty and non-negative")
+    weight_sum = sum(weights)
+    if weight_sum == 0:
+        return split_even_cents(total_cents, len(weights))
+    exact = [(total_cents * w) / weight_sum for w in weights]
+    floors = [int(x) for x in exact]
+    rem = total_cents - sum(floors)
+    order = sorted(range(len(weights)), key=lambda i: (exact[i] - floors[i], -i), reverse=True)
+    for idx in order[:rem]:
+        floors[idx] += 1
+    return floors

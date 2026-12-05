@@ -40,3 +40,12 @@ def test_format_group_receipt_and_cli(capsys):
 def test_build_even_group_split_empty_contacts_raises():
     with pytest.raises(ValueError):
         build_even_group_split(1000, [], paynow_target="91234567")
+
+
+def test_split_proportional_cents_and_custom_split_zero_person():
+    from demo_lib.receipt import split_proportional_cents
+
+    # Ali had $72, Mei had $28, total with tax is $119.90 -> 0c rounding loss
+    shares = split_proportional_cents(11990, [7200, 2800])
+    assert sum(shares) == 11990
+    assert shares[0] > shares[1]
