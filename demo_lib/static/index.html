@@ -425,6 +425,59 @@ Raj:+6593333333</textarea>
       });
     }
 
+    async function buildLabeledQrBlob(payload, name, merchant, amountSgd) {
+      const qrCanvas = document.createElement("canvas");
+      await window.QRCode.toCanvas(qrCanvas, payload, { width: 320, margin: 2 });
+      const out = document.createElement("canvas");
+      out.width = 360;
+      out.height = 420;
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(qrCanvas, 20, 16, 320, 320);
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "bold 20px Inter, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`PayNow S$${amountSgd} · ${name}`, out.width / 2, 366);
+      ctx.fillStyle = "#64748b";
+      ctx.font = "14px Inter, sans-serif";
+      ctx.fillText(merchant.slice(0, 32), out.width / 2, 394);
+      return await new Promise((resolve) => out.toBlob(resolve, "image/png"));
+    }
+
+    async function copyQrImage(btn, payload, name, merchant, amountSgd) {
+      const orig = btn.textContent;
+      try {
+        const blob = await buildLabeledQrBlob(payload, name, merchant, amountSgd);
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          btn.textContent = "Copied PNG";
+        } else {
+          downloadQrBlob(blob, `paynow-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${amountSgd}.png`);
+          btn.textContent = "Saved PNG";
+        }
+      } catch {
+        const blob = await buildLabeledQrBlob(payload, name, merchant, amountSgd);
+        downloadQrBlob(blob, `paynow-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${amountSgd}.png`);
+        btn.textContent = "Saved PNG";
+      }
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    }
+
+    function downloadQrBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function saveQrImage(payload, name, merchant, amountSgd) {
+      const blob = await buildLabeledQrBlob(payload, name, merchant, amountSgd);
+      downloadQrBlob(blob, `paynow-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${amountSgd}.png`);
+    }
+
     function renderResult(data, refreshItems) {
       emptyState.classList.add("hidden");
       resultBox.classList.remove("hidden");
@@ -445,14 +498,21 @@ Raj:+6593333333</textarea>
               <span class="amt">S$${s.amount_sgd}</span>
             </div>
             <div class="mono">${s.paynow_payload}</div>
-            <div class="row">
+            <div class="row" style="flex-wrap:wrap;">
               <a class="btn btn-pass" style="flex:1;" href="${s.whatsapp_url}" target="_blank" rel="noopener">Send WhatsApp</a>
-              <button class="btn" type="button" onclick="navigator.clipboard.writeText('${s.paynow_payload}')">Copy SGQR</button>
+              <button class="btn copy-qr-btn" type="button">Copy QR</button>
+              <button class="btn save-qr-btn" type="button">Save PNG</button>
             </div>
           </div>
           <div class="qr-box"><canvas id="qr-${idx}"></canvas></div>
         `;
         shareList.appendChild(row);
+        row.querySelector(".copy-qr-btn").addEventListener("click", (e) => {
+          copyQrImage(e.currentTarget, s.paynow_payload, s.name, data.receipt.merchant, s.amount_sgd);
+        });
+        row.querySelector(".save-qr-btn").addEventListener("click", () => {
+          saveQrImage(s.paynow_payload, s.name, data.receipt.merchant, s.amount_sgd);
+        });
         if (window.QRCode) {
           window.QRCode.toCanvas(document.getElementById(`qr-${idx}`), s.paynow_payload, { width: 92, margin: 1 });
         }
